@@ -1,0 +1,4 @@
+LOAD: scripts/MultiVision/content.lua
+MENU: scripts/MultiVision/settings.lua
+GLOBAL: scripts/MultiVision/global.lua
+PLAYER: scripts/MultiVision/player.lua
