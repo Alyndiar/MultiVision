@@ -7,8 +7,10 @@ local storage = require('openmw.storage')
 local types = require('openmw.types')
 local ui = require('openmw.ui')
 local vfs = require('openmw.vfs')
+local iui = require('openmw.interfaces').UI
 
 local constants = require('scripts.MultiVision.constants')
+local detection = require('scripts.MultiVision.detection')
 
 local L = core.l10n(constants.MOD_NAME)
 
@@ -22,6 +24,8 @@ local sections = {
     spells = storage.playerSection(constants.SETTINGS_GROUP_KEY .. '_Spells'),
     rings = storage.playerSection(constants.SETTINGS_GROUP_KEY .. '_Rings'),
     tuning = storage.playerSection(constants.SETTINGS_GROUP_KEY .. '_VisionTuning'),
+    detection = storage.playerSection(constants.SETTINGS_GROUP_KEY .. '_Detection'),
+    detectionAdvanced = storage.playerSection(constants.SETTINGS_GROUP_KEY .. '_DetectionAdvanced'),
 }
 
 local shader = nil
@@ -38,6 +42,7 @@ local state = {
     nextRecordRequestTime = 0,
     configHash = '',
     appliedShaderMode = nil,
+    lastDetectionDiagTime = -10,
 }
 
 local function getSetting(key, fallback)
@@ -76,6 +81,18 @@ end
 local function getModeByEffect(effectId)
     for _, mode in ipairs(constants.MODES) do
         if mode.effectId == effectId then
+            return mode
+        end
+    end
+    return nil
+end
+
+local function getModeBySourceId(sourceId)
+    if sourceId == nil then
+        return nil
+    end
+    for _, mode in ipairs(constants.MODES) do
+        if sourceId == mode.spellId or sourceId == mode.ringEnchantId then
             return mode
         end
     end
@@ -246,7 +263,7 @@ local function applyShaderMode(mode)
     end
 
     if state.appliedShaderMode ~= modeIndex then
-        shader:setInt('u_mode', modeIndex)
+        shader:setFloat('u_mode', modeIndex)
         state.appliedShaderMode = modeIndex
     end
 
@@ -278,6 +295,27 @@ local function applyRequestedTuningResets()
     for _, mode in ipairs(constants.MODES) do
         if getSetting('tune_' .. mode.id .. '_reset', false) then
             resetModeTuningDefaults(mode)
+            changed = true
+        end
+    end
+    return changed
+end
+
+local function applyRequestedDetectionResets()
+    local changed = false
+    for _, mode in ipairs(constants.MODES) do
+        local resetKey = 'det_' .. mode.id .. '_reset'
+        if getSetting(resetKey, false) then
+            local didReset = detection.resetModeDefaults(
+                mode.id,
+                getSetting,
+                function(key, value)
+                    sections.detection:set(key, value)
+                end
+            )
+            if didReset then
+                msg(L('DetectionResetAppliedMessage', { mode = mode.label }), true)
+            end
             changed = true
         end
     end
@@ -390,6 +428,14 @@ local function canUseHotkey()
         return false
     end
 
+    if core.isWorldPaused() then
+        return false
+    end
+
+    if iui.getMode() ~= nil then
+        return false
+    end
+
     if getSetting('hotkeyActivateOnlyWhenWeaponDown', constants.DEFAULTS.hotkeyActivateOnlyWhenWeaponDown) then
         local stance = self.type.stance(self)
         if stance ~= self.type.STANCE.Nothing then
@@ -428,6 +474,10 @@ local function onCycleHotkey(pressed)
         return
     end
 
+    if core.isWorldPaused() or iui.getMode() ~= nil then
+        return
+    end
+
     local mode = cycleMode(true)
     if state.keyActive then
         applyShaderMode(mode)
@@ -441,6 +491,27 @@ local function getConfigHash()
         tostring(getSetting('ringMethodEnabled', constants.DEFAULTS.ringMethodEnabled)),
         tostring(getSetting('hotkeyMethodEnabled', constants.DEFAULTS.hotkeyMethodEnabled)),
         tostring(state.selectedModeIndex),
+        tostring(getSetting('det_enabled', constants.DETECTION_DEFAULTS.enabled)),
+        tostring(getSetting('det_maxRange', constants.DETECTION_DEFAULTS.maxRange)),
+        tostring(getSetting('det_maxMarkers', constants.DETECTION_DEFAULTS.maxMarkers)),
+        tostring(getSetting('det_updateInterval', constants.DETECTION_DEFAULTS.updateInterval)),
+        tostring(getSetting('det_includeLockedDoors', constants.DETECTION_DEFAULTS.includeLockedDoors)),
+        tostring(getSetting('det_includeLockedContainers', constants.DETECTION_DEFAULTS.includeLockedContainers)),
+        tostring(getSetting('det_includeKeys', constants.DETECTION_DEFAULTS.includeKeys)),
+        tostring(getSetting('det_includeValuables', constants.DETECTION_DEFAULTS.includeValuables)),
+        tostring(getSetting('det_treasureValueThreshold', constants.DETECTION_DEFAULTS.treasureValueThreshold)),
+        tostring(getSetting('det_includeContainersWithDetectedContents', constants.DETECTION_DEFAULTS.includeContainersWithDetectedContents)),
+        tostring(getSetting('det_includeFlamesInLife', constants.DETECTION_DEFAULTS.includeFlamesInLife)),
+        tostring(getSetting('det_includeIngredientsInMagic', constants.DETECTION_DEFAULTS.includeIngredientsInMagic)),
+        tostring(getSetting('det_includeActiveMagicActors', constants.DETECTION_DEFAULTS.includeActiveMagicActors)),
+        tostring(getSetting('det_forwardOnly', constants.DETECTION_DEFAULTS.forwardOnly)),
+        tostring(getSetting('det_forwardDotMin', constants.DETECTION_DEFAULTS.forwardDotMin)),
+        tostring(getSetting('det_auraOverallAlpha', constants.DETECTION_DEFAULTS.auraOverallAlpha)),
+        tostring(getSetting('det_auraRingEnabled', constants.DETECTION_DEFAULTS.auraRingEnabled)),
+        tostring(getSetting('det_auraRingAlpha', constants.DETECTION_DEFAULTS.auraRingAlpha)),
+        tostring(getSetting('det_auraRingScale', constants.DETECTION_DEFAULTS.auraRingScale)),
+        tostring(getSetting('det_auraCoreAlpha', constants.DETECTION_DEFAULTS.auraCoreAlpha)),
+        tostring(getSetting('det_auraCoreScale', constants.DETECTION_DEFAULTS.auraCoreScale)),
     }
 
     for _, mode in ipairs(constants.MODES) do
@@ -458,6 +529,23 @@ local function getConfigHash()
         local modeTuningKeys = constants.MODE_TUNING_KEYS[mode.id] or {}
         for _, fieldKey in ipairs(modeTuningKeys) do
             chunks[#chunks + 1] = tostring(getModeTuningValue(mode, fieldKey))
+        end
+
+        local modeDetectionDefaults = constants.DETECTION_MODE_DEFAULTS[mode.id]
+        if modeDetectionDefaults ~= nil then
+            chunks[#chunks + 1] = tostring(getSetting('det_' .. mode.id .. '_enabled', modeDetectionDefaults.enabled))
+            chunks[#chunks + 1] = tostring(getSetting('det_' .. mode.id .. '_detectLife', modeDetectionDefaults.detectLife))
+            chunks[#chunks + 1] = tostring(getSetting('det_' .. mode.id .. '_detectTreasure', modeDetectionDefaults.detectTreasure))
+            chunks[#chunks + 1] = tostring(getSetting('det_' .. mode.id .. '_detectMagic', modeDetectionDefaults.detectMagic))
+            chunks[#chunks + 1] = tostring(getSetting('det_' .. mode.id .. '_showLabels', modeDetectionDefaults.showLabels))
+            for _, fieldKey in ipairs(constants.DETECTION_MODE_FILTER_KEYS or {}) do
+                if type(modeDetectionDefaults[fieldKey]) == 'boolean' then
+                    chunks[#chunks + 1] = tostring(getSetting('det_' .. mode.id .. '_' .. fieldKey, modeDetectionDefaults[fieldKey]))
+                end
+            end
+            for _, fieldKey in ipairs(constants.DETECTION_MODE_TUNING_KEYS) do
+                chunks[#chunks + 1] = tostring(getSetting('det_' .. mode.id .. '_' .. fieldKey, modeDetectionDefaults[fieldKey]))
+            end
         end
     end
 
@@ -553,6 +641,14 @@ local function resolveVisualModeFromActiveSpells()
     local activeMode = nil
 
     for _, activeSpell in pairs(activeSpells) do
+        local modeFromSource = getModeBySourceId(activeSpell.id)
+        if modeFromSource ~= nil then
+            chargeConfiguredMagickaForSpell(modeFromSource, activeSpell)
+            if activeMode == nil then
+                activeMode = modeFromSource
+            end
+        end
+
         for _, effect in ipairs(activeSpell.effects) do
             if effect.id == constants.MASTER_RING.effectId then
                 if not state.seenMasterActiveSpellIds[activeSpell.activeSpellId] then
@@ -599,24 +695,25 @@ local function updateVision()
     if not isEnabled() then
         state.keyActive = false
         disableShader()
-        return
+        return nil
     end
 
     local activeMode = resolveVisualModeFromActiveSpells()
     if activeMode then
         applyShaderMode(activeMode)
-        return
+        return activeMode
     end
 
     if state.keyActive then
         local selected = getSelectedMode()
         if isModeEnabledForHotkey(selected) then
             applyShaderMode(selected)
-            return
+            return selected
         end
     end
 
     disableShader()
+    return nil
 end
 
 local activateHandler = async:callback(onActivateHotkey)
@@ -638,6 +735,10 @@ local function onSyncRecords(data)
 end
 
 local function onInit()
+    if detection.resetOverlay ~= nil then
+        detection.resetOverlay()
+    end
+
     ensureShader()
     setDefaultBindings()
 
@@ -654,6 +755,10 @@ local function onInit()
 end
 
 local function onLoad(data)
+    if detection.resetOverlay ~= nil then
+        detection.resetOverlay()
+    end
+
     if data then
         state.selectedModeIndex = data.selectedModeIndex or state.selectedModeIndex
         state.keyActive = false
@@ -672,7 +777,7 @@ local function onUpdate()
     local now = core.getSimulationTime()
 
     applyRequestedTuningResets()
-
+    applyRequestedDetectionResets()
     local hash = getConfigHash()
     if hash ~= state.configHash then
         state.configHash = hash
@@ -690,7 +795,24 @@ local function onUpdate()
         state.nextSyncTime = now + 2
     end
 
-    updateVision()
+    local activeMode = updateVision()
+    local detectionAllowed = isEnabled() and not core.isWorldPaused()
+
+    if debugEnabled() and (now - state.lastDetectionDiagTime) > 2.0 then
+        state.lastDetectionDiagTime = now
+        local uiMode = iui.getMode()
+        print(string.format(
+            '[MultiVision] diag enabled=%s activeMode=%s keyActive=%s paused=%s uiMode=%s detEnabled=%s',
+            tostring(isEnabled()),
+            tostring(activeMode and activeMode.id or 'nil'),
+            tostring(state.keyActive),
+            tostring(core.isWorldPaused()),
+            tostring(uiMode),
+            tostring(getSetting('det_enabled', constants.DETECTION_DEFAULTS.enabled))
+        ))
+    end
+
+    detection.update(activeMode, getSetting, detectionAllowed, debugEnabled())
 end
 
 return {

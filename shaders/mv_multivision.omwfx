@@ -1,9 +1,9 @@
-uniform_int u_mode
+uniform_float u_mode
 {
     default = 1;
     min = 1;
-    max = 5;
-    step = 1;
+    max = 4;
+    step = 1.0;
     static = false;
 }
 
@@ -179,7 +179,7 @@ fragment multivision
         float shadowBoost = mix(u_shadow, 1.0, smoothstep(0.05, 0.75, lum));
         vec3 tint = vec3(u_tintR, u_tintG, u_tintB);
 
-        if (u_mode == 1)
+        if (u_mode < 1.5)
         {
             vec3 amplified = src * shadowBoost;
             amplified = pow(max(amplified, vec3(0.0)), vec3(u_midtone));
@@ -192,23 +192,13 @@ fragment multivision
             float daylightFade = smoothstep(0.45, 0.95, lum);
             outColor = mix(outColor, src, daylightFade * u_daylightFade);
         }
-        else if (u_mode == 2)
-        {
-            vec3 amplified = src * shadowBoost;
-            amplified = pow(max(amplified, vec3(0.0)), vec3(u_midtone));
-            amplified *= u_brightness;
-            outColor = mix(amplified, amplified * tint, u_tintStrength);
-
-            float daylightFade = smoothstep(0.45, 0.95, lum);
-            outColor = mix(outColor, src, daylightFade * u_daylightFade);
-        }
-        else if (u_mode == 3)
+        else if (u_mode < 2.5)
         {
             float boost = pow(clamp(lum, 0.0, 1.0), u_thermalGamma);
             vec3 thermal = heatRamp(boost) * u_brightness;
             outColor = mix(src, thermal, clamp(u_thermalIntensity, 0.0, 2.0));
         }
-        else if (u_mode == 4)
+        else if (u_mode < 3.5)
         {
             float l = dot(omw_GetLastShader(omw_TexCoord + vec2(-px.x, 0.0)).rgb, vec3(0.2126, 0.7152, 0.0722));
             float r = dot(omw_GetLastShader(omw_TexCoord + vec2(px.x, 0.0)).rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -219,7 +209,7 @@ fragment multivision
             vec3 ghost = vec3(lum) * u_xrayGhost;
             outColor = (architecture + ghost) * u_brightness;
         }
-        else if (u_mode == 5)
+        else
         {
             vec3 blur = vec3(0.0);
             vec2 stepPx = px * u_arcaneBlur;
@@ -237,7 +227,12 @@ fragment multivision
         }
 
         float outLum = dot(outColor, vec3(0.2126, 0.7152, 0.0722));
-        outColor = mix(vec3(outLum), outColor, u_saturation);
+        float saturationValue = u_saturation;
+        if (u_mode < 1.5)
+        {
+            saturationValue = max(saturationValue, 0.7);
+        }
+        outColor = mix(vec3(outLum), outColor, saturationValue);
 
         omw_FragColor = vec4(clamp(outColor, 0.0, 1.0), 1.0);
     }

@@ -77,7 +77,6 @@ local function loreBook(id, name, text)
 end
 
 effect('mv_effect_night', 'nighteye', 'Night Vision', 1)
-effect('mv_effect_cat', 'nighteye', "Cat's Eye Vision", 1)
 effect(
     'mv_effect_thermal',
     firstExistingEffectId({ 'detect_life', 'detect_creature', 'detect_animal' }, 'detect_animal'),
@@ -89,13 +88,11 @@ effect('mv_effect_arcane', 'detect_enchantment', 'Arcane Vision', 1)
 effect('mv_effect_master', 'detect_creature', 'Master Vision Shift', 1)
 
 spell('mv_spell_night', 'MultiVision: Night', 'mv_effect_night', 45)
-spell('mv_spell_cat', "MultiVision: Cat's Eye", 'mv_effect_cat', 40)
 spell('mv_spell_thermal', 'MultiVision: Thermal', 'mv_effect_thermal', 35)
 spell('mv_spell_xray', 'MultiVision: X-Ray', 'mv_effect_xray', 22)
 spell('mv_spell_arcane', 'MultiVision: Arcane', 'mv_effect_arcane', 30)
 
 enchant('mv_ench_ring_night', 'mv_effect_night', 45)
-enchant('mv_ench_ring_cat', 'mv_effect_cat', 40)
 enchant('mv_ench_ring_thermal', 'mv_effect_thermal', 35)
 enchant('mv_ench_ring_xray', 'mv_effect_xray', 22)
 enchant('mv_ench_ring_arcane', 'mv_effect_arcane', 30)
