@@ -36,6 +36,11 @@ This build uses a global distributor script:
 OpenMW Lua currently does not expose mutable **item leveled list records** in `openmw.content`.
 Because of that, this mod uses a leveled-like runtime injection approach (`onActorActive` / `onObjectActive`) instead of direct leveled-list patching.
 
+## Reference Note
+
+HUDMarkers was used as a behavioral reference during overlay debugging/testing.
+MultiVision does not copy HUDMarkers code or assets; it uses its own overlay rendering, detection logic, and textures.
+
 ## Settings Behavior
 
 Per spell/ring mode, you can configure:
